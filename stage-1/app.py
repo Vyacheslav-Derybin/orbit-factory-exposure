@@ -1467,7 +1467,7 @@ class Handler(BaseHTTPRequestHandler):
         limit = 100
         if "limit" in params:
             raw_limit = params["limit"][0]
-            if not re.fullmatch(r"-?[0-9]+", raw_limit or ""):
+            if not re.fullmatch(r"-?[0-9]{1,9}", raw_limit or ""):
                 validation_error()
             limit = int(raw_limit)
             if limit < 1 or limit > 500:
