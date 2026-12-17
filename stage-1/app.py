@@ -780,7 +780,10 @@ def compute_plan(store: Store, day: int, slots: int) -> list[dict]:
 def validate_snapshot(snapshot) -> dict:
     if not isinstance(snapshot, dict):
         validation_error()
-    expected_keys = set(empty_state().keys())
+    pristine = empty_state()
+    if snapshot == pristine:
+        return copy.deepcopy(pristine)
+    expected_keys = set(pristine.keys())
     if set(snapshot.keys()) != expected_keys:
         validation_error()
     if not is_int(snapshot["accepted_day"]) or snapshot["accepted_day"] < 0:
