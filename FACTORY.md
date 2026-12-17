@@ -6,6 +6,8 @@ Orbit Factory is a three-seat BAND band that builds one stage of a software proj
 - **Track:** Exposure
 - **Result repository:** `https://github.com/Vyacheslav-Derybin/orbit-factory-exposure`
 - **Stage built:** `stage-1/` (accepted revision `4185d6ea1daeb9ba6d0274499e26616f2457b4e3`)
+- **Demo video (unlisted):** `https://youtu.be/wqRgFb3s14Y` (local copy `demo.mp4`)
+- **Presentation:** `presentation.pdf`; reviewer verdict excerpts: `docs/review-findings.md`
 
 ## Seats
 
@@ -42,6 +44,8 @@ The runner routes a seat's reply to the seat named in its handoff marker (`DELEG
 
 Room text messages: Planner 3, Executor 4, Reviewer 4; human dispatch 1. Reciprocal seat mentions exist in `room.json`:
 Planner → Executor, Executor → Reviewer, Reviewer → Executor, Reviewer → Planner, Planner → Reviewer.
+
+A runner limitation: the room handoff messages carry the tail of each seat's OpenCode CLI output (tests, probes and tool output), while the concise verdict headlines sit at the top of the CLI output and were logged in the runner's private logs. The room log therefore shows the real reject/fix commits and test evidence, and `docs/review-findings.md` preserves the exact verdict excerpts without modifying `room.json`.
 
 ## Costs (measured in the submitted run)
 

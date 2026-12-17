@@ -19,7 +19,8 @@ This repository is the submission for a three-seat BAND software factory that bu
 | `stage-1/` | The complete Stage 1 Exposure service: `app.py` (Python 3 stdlib), `Dockerfile`, `RUN.md`. No later stage was built or opened. |
 | `runner/` | The factory runner used to connect the three BAND seats to real OpenCode processes. No credentials are stored here (`runner/.env.example` only). |
 | `presentation.pdf` | The presentation uploaded to the event hub. |
-| `demo.mp4` | Local copy of the demo video uploaded to YouTube (unlisted). |
+| `demo.mp4` | Local copy of the demo video uploaded to YouTube (unlisted): https://youtu.be/wqRgFb3s14Y |
+| `docs/review-findings.md` | Excerpts of Orbit Reviewer's three rejection verdicts and final approval from the runner's private logs. |
 
 ## Stage reached
 
@@ -67,5 +68,5 @@ curl http://127.0.0.1:8080/health
 ## Links
 
 - Repository: `https://github.com/Vyacheslav-Derybin/orbit-factory-exposure`
-- Video: see the YouTube link in the event submission and `FACTORY.md`; local copy in `demo.mp4`.
+- Video (unlisted): `https://youtu.be/wqRgFb3s14Y`; local copy in `demo.mp4`.
 - Presentation: `presentation.pdf`.
