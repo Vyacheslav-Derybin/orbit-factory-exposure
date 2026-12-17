@@ -1,0 +1,12 @@
+{
+  "name": "orbit-factory",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@band-ai/sdk": "4.0.0"
+  },
+  "devDependencies": {
+    "tsx": "4.23.15"
+  }
+}
