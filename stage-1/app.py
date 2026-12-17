@@ -679,6 +679,31 @@ def compute_plan(store: Store, day: int, slots: int) -> list[dict]:
             range_cache[advisory_id] = cached
         return cached
 
+    interval_cache = {}
+
+    def advisory_intervals(package: str, targets: list[str], target_tuples, advisory_id: str):
+        key = (package, advisory_id)
+        cached = interval_cache.get(key)
+        if cached is not None:
+            return cached
+        count = len(target_tuples)
+        raw_spans = []
+        for intro, fixed in range_tuples(advisory_id):
+            low = 0 if intro is None else bisect.bisect_left(target_tuples, intro)
+            high = count if fixed is None else bisect.bisect_left(target_tuples, fixed)
+            if high > low:
+                raw_spans.append((low, high))
+        raw_spans.sort()
+        spans = []
+        for low, high in raw_spans:
+            if spans and low <= spans[-1][1]:
+                if high > spans[-1][1]:
+                    spans[-1] = (spans[-1][0], high)
+            else:
+                spans.append((low, high))
+        interval_cache[key] = spans
+        return spans
+
     def package_info(package: str):
         if package in penalty_cache:
             return penalty_cache[package]
@@ -686,23 +711,24 @@ def compute_plan(store: Store, day: int, slots: int) -> list[dict]:
         if not released:
             penalty_cache[package] = None
             return None
-        advisory_ids = store.adv_index.get(package, ())
-        entries = []
-        for advisory_id in advisory_ids:
+        targets = sorted(released.keys(), key=version_tuple)
+        target_tuples = [version_tuple(target) for target in targets]
+        count = len(targets)
+        diff = [0] * (count + 1)
+        for advisory_id in store.adv_index.get(package, ()):
             advisory = state["advisories"][advisory_id]
             factor = 10 if (advisory["exploited_day"] is not None
                             and advisory["exploited_day"] <= day) else 1
-            entries.append((range_tuples(advisory_id), advisory["severity"] * factor, advisory_id))
-        targets = sorted(released.keys(), key=version_tuple)
-        target_tuples = [version_tuple(target) for target in targets]
-        penalties = {}
-        for target, target_tuple in zip(targets, target_tuples):
-            total = 0
-            for ranges, weight, _advisory_id in entries:
-                if contains_ranges_tuples(target_tuple, ranges):
-                    total += weight
-            penalties[target] = total
-        info = (targets, target_tuples, penalties, entries)
+            weight = advisory["severity"] * factor
+            for low, high in advisory_intervals(package, targets, target_tuples, advisory_id):
+                diff[low] += weight
+                diff[high] -= weight
+        penalties = [0] * count
+        running_total = 0
+        for index in range(count):
+            running_total += diff[index]
+            penalties[index] = running_total
+        info = (targets, target_tuples, penalties)
         penalty_cache[package] = info
         return info
 
@@ -724,43 +750,55 @@ def compute_plan(store: Store, day: int, slots: int) -> list[dict]:
             info = package_info(package)
             if info is None:
                 continue
-            targets, target_tuples, penalties, entries = info
+            targets, target_tuples, penalties = info
             running_tuple = version_tuple(running)
-            total_current = 0
-            open_advs = []
+            start = bisect.bisect_right(target_tuples, running_tuple)
+            count = len(targets)
+            if start >= count:
+                continue
+            diff_open = [0] * (count + 1)
+            diff_overdue = [0] * (count + 1)
+            total_current_units = 0
             for advisory_id, exposure in open_list:
                 advisory = state["advisories"][advisory_id]
                 factor = 10 if (advisory["exploited_day"] is not None
                                 and advisory["exploited_day"] <= day) else 1
                 overdue = 5 if day > exposure["fix_by"] else 1
-                weight = deployment["criticality"] * advisory["severity"] * factor
-                total_current += weight * overdue
-                open_advs.append((range_tuples(advisory_id), weight, overdue))
+                sf = advisory["severity"] * factor
+                total_current_units += sf * overdue
+                spans = advisory_intervals(package, targets, target_tuples, advisory_id)
+                for low, high in spans:
+                    diff_open[low] += 1
+                    diff_open[high] -= 1
+                    if overdue != 1:
+                        diff_overdue[low] += sf
+                        diff_overdue[high] -= sf
+            criticality = deployment["criticality"]
+            total_current = criticality * total_current_units
+            open_count = len(open_list)
+            containing = 0
+            overdue_sum = 0
             has_closer = False
             best_target = None
             best_key = None
-            best_remaining = None
-            for target, target_tuple in zip(targets, target_tuples):
-                if not (target_tuple > running_tuple):
+            best_remaining_units = None
+            for index in range(count):
+                containing += diff_open[index]
+                overdue_sum += diff_overdue[index]
+                if index < start:
                     continue
-                remaining = deployment["criticality"] * penalties[target]
-                closed_count = 0
-                for ranges, weight, overdue in open_advs:
-                    if contains_ranges_tuples(target_tuple, ranges):
-                        if overdue != 1:
-                            remaining += weight * (overdue - 1)
-                    else:
-                        closed_count += 1
+                remaining_units = penalties[index] + 4 * overdue_sum
+                closed_count = open_count - containing
                 if closed_count > 0:
                     has_closer = True
-                key = (remaining, -closed_count, tuple(-part for part in target_tuple))
+                key = (remaining_units, -closed_count, -index)
                 if best_key is None or key < best_key:
                     best_key = key
-                    best_target = target
-                    best_remaining = remaining
+                    best_target = targets[index]
+                    best_remaining_units = remaining_units
             if has_closer and best_target is not None:
                 min_advisory = min(advisory_id for advisory_id, _exp in open_list)
-                net = total_current - best_remaining
+                net = total_current - criticality * best_remaining_units
                 candidates.append({
                     "deployment_id": deployment_id,
                     "package": package,
@@ -1013,10 +1051,12 @@ def validate_snapshot(snapshot) -> dict:
     return copy.deepcopy(snapshot)
 
 
-def export_document(state: dict) -> dict:
-    snapshot = copy.deepcopy(state)
-    checksum = hashlib.sha256(canonical_json(snapshot)).hexdigest()
-    return {"format": EXPORT_FORMAT, "state": snapshot, "checksum": checksum}
+def export_document_bytes(state: dict) -> bytes:
+    canonical = canonical_json(state)
+    checksum = hashlib.sha256(canonical).hexdigest()
+    return (b'{"format":' + json.dumps(EXPORT_FORMAT).encode("utf-8")
+            + b',"state":' + canonical
+            + b',"checksum":"' + checksum.encode("ascii") + b'"}')
 
 
 def validate_import(body: dict) -> dict:
@@ -1159,6 +1199,8 @@ class Handler(BaseHTTPRequestHandler):
     def send_json(self, status: int, payload):
         if payload is None:
             body = b""
+        elif isinstance(payload, (bytes, bytearray)):
+            body = bytes(payload)
         else:
             body = json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
         self.send_response(status)
@@ -1219,7 +1261,7 @@ class Handler(BaseHTTPRequestHandler):
             return 204, None
         if method == "GET" and path == "/_test/export":
             with STORE.lock:
-                document = export_document(STORE.state)
+                document = export_document_bytes(STORE.state)
             return 200, document
 
         if method == "POST" and path == "/releases":
